@@ -4,284 +4,219 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.location.GnssStatus
-import android.location.LocationManager
+import android.location.*
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.view.ViewGroup
-import android.widget.Button
-import android.widget.EditText
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
-import android.widget.Toast
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.*
+import org.json.JSONArray
+import org.json.JSONObject
 import rikka.shizuku.Shizuku
+import java.text.DateFormat
+import java.util.Date
 import java.util.Locale
 
 class MainActivity : Activity() {
-    private lateinit var diagnostics: TextView
-    private lateinit var shizukuStatus: TextView
-    private lateinit var routeStatus: TextView
-    private lateinit var startLat: EditText
-    private lateinit var startLon: EditText
-    private lateinit var endLat: EditText
-    private lateinit var endLon: EditText
+    private lateinit var info: TextView
+    private lateinit var shizukuInfo: TextView
+    private lateinit var routeInfo: TextView
+    private lateinit var historyInfo: TextView
+    private lateinit var map: WebView
+    private lateinit var fields: List<EditText>
     private val handler = Handler(Looper.getMainLooper())
-    private var routeRunning = false
-    private var routeStep = 0
-    private val routeSteps = 60
-    private var routeA = Pair(35.681236, 139.767125)
-    private var routeB = Pair(35.6895, 139.6917)
-    private var gnssCallback: GnssStatus.Callback? = null
-    private val shizukuPermissionListener =
-        Shizuku.OnRequestPermissionResultListener { _, _ -> refreshShizuku() }
+    private val lm by lazy { getSystemService(LOCATION_SERVICE) as LocationManager }
+    private var mapReady = false
+    private var running = false
+    private var step = 0
+    private var a = Pair(35.681236,139.767125)
+    private var b = Pair(35.6895,139.6917)
+    private var last: Location? = null
+    private val listener = LocationListener { loc ->
+        last = loc
+        updateInfo()
+        if (mapReady) map.evaluateJavascript("putMarker(" + loc.latitude + "," + loc.longitude + "," + loc.accuracy + ")",null)
+    }
+    private val shizukuListener = Shizuku.OnRequestPermissionResultListener { _, _ -> updateShizuku() }
+    private var gnss: GnssStatus.Callback? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(24, 24, 24, 28)
-        }
-        root.addView(label("Advanced Location Controller Pro", 24f))
-        root.addView(label("位置情報テスト・端末診断", 14f))
-        root.addView(section("端末・位置情報診断"))
-        diagnostics = label("診断中…", 14f)
-        root.addView(diagnostics)
-        root.addView(button("位置情報の権限を許可") { requestLocationPermission() })
-        root.addView(button("Android位置情報設定を開く") {
-            startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
-        })
-        root.addView(button("診断を更新") { refreshDiagnostics() })
-
-        root.addView(section("Shizuku連携（追加診断用）"))
-        shizukuStatus = label("接続状態を確認中…", 14f)
-        root.addView(shizukuStatus)
-        root.addView(button("Shizukuの権限を要求") { requestShizukuPermission() })
-        root.addView(button("Shizukuアプリを開く") {
-            val launch = packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
-            if (launch != null) startActivity(launch)
-            else Toast.makeText(this, "Shizukuがインストールされていません", Toast.LENGTH_LONG).show()
-        })
-
-        root.addView(section("ルートシミュレーター（アプリ内プレビュー専用）"))
-        root.addView(label("開始地点", 13f))
-        startLat = edit("開始 緯度", "35.681236")
-        startLon = edit("開始 経度", "139.767125")
-        endLat = edit("終了 緯度", "35.689500")
-        endLon = edit("終了 経度", "139.691700")
-        root.addView(startLat)
-        root.addView(startLon)
-        root.addView(label("終了地点", 13f))
-        root.addView(endLat)
-        root.addView(endLon)
-        routeStatus = label("停止中", 14f)
-        root.addView(routeStatus)
-        root.addView(button("ルートプレビュー開始") { startRoutePreview() })
-        root.addView(button("停止") { stopRoutePreview() })
-
-        root.addView(section("利用上の注意"))
-        root.addView(label(
-            "このシミュレーターはアプリ内で座標を計算して表示するだけです。Android全体の位置情報を書き換えたり、Bumpなど第三者アプリの偽装検知・サーバー検証を回避したりする機能はありません。模擬位置情報が必要な場合は、開発者向けオプションで利用者自身がテスト用アプリを選択し、自分が管理するアプリで検証してください。",
-            13f
-        ))
-        setContentView(ScrollView(this).apply {
-            addView(root)
-            isFillViewport = true
-        })
-        Shizuku.addRequestPermissionResultListener(shizukuPermissionListener)
-        refreshDiagnostics()
-        refreshShizuku()
-    }
-
-    private fun label(value: String, size: Float) = TextView(this).apply {
-        text = value
-        textSize = size
-        setPadding(0, 8, 0, 8)
-    }
-
-    private fun section(value: String) = TextView(this).apply {
-        text = value
-        textSize = 18f
-        setPadding(0, 22, 0, 8)
-    }
-
-    private fun button(value: String, action: () -> Unit) = Button(this).apply {
-        text = value
-        isAllCaps = false
-        setOnClickListener { action() }
-        layoutParams = LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-        )
-    }
-
-    private fun edit(hintText: String, initial: String) = EditText(this).apply {
-        hint = hintText
-        setText(initial)
-        maxLines = 1
-        setSingleLine(true)
-        inputType = android.text.InputType.TYPE_CLASS_NUMBER or
-            android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL or
-            android.text.InputType.TYPE_NUMBER_FLAG_SIGNED
-    }
-
-    private fun hasLocationPermission(): Boolean =
-        checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
-            checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-
-    private fun requestLocationPermission() {
-        requestPermissions(arrayOf(
-            Manifest.permission.ACCESS_FINE_LOCATION,
-            Manifest.permission.ACCESS_COARSE_LOCATION
-        ), REQUEST_LOCATION)
-    }
-
-    private fun refreshDiagnostics() {
-        val manager = getSystemService(LOCATION_SERVICE) as LocationManager
-        val fine = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        val coarse = checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        val gps = runCatching { manager.isProviderEnabled(LocationManager.GPS_PROVIDER) }.getOrDefault(false)
-        val network = runCatching { manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) }.getOrDefault(false)
-        val last = if (hasLocationPermission()) {
-            listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)
-                .mapNotNull { provider -> runCatching { manager.getLastKnownLocation(provider) }.getOrNull() }
-                .maxByOrNull { it.time }
-        } else null
-
-        diagnostics.text = buildString {
-            appendLine("端末: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}")
-            appendLine("Android: ${android.os.Build.VERSION.RELEASE} / API ${android.os.Build.VERSION.SDK_INT}")
-            appendLine("正確な位置情報: ${if (fine) "許可" else "未許可"}")
-            appendLine("おおよその位置情報: ${if (coarse) "許可" else "未許可"}")
-            appendLine("GPSプロバイダー: ${if (gps) "有効" else "無効"}")
-            appendLine("ネットワークプロバイダー: ${if (network) "有効" else "無効"}")
-            if (last != null) {
-                appendLine("最終取得座標: ${"%.6f".format(Locale.US, last.latitude)}, ${"%.6f".format(Locale.US, last.longitude)}")
-                appendLine("精度: ${last.accuracy} m")
-                append("取得時刻: ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(last.time))}")
-            } else {
-                append("最終取得座標: ${if (hasLocationPermission()) "まだありません" else "権限が必要です"}")
-            }
-        }
-        refreshGnss(manager)
-    }
-
-    private fun refreshGnss(manager: LocationManager) {
-        if (!hasLocationPermission()) return
-        try {
-            gnssCallback?.let { manager.unregisterGnssStatusCallback(it) }
-            val callback = object : GnssStatus.Callback() {
-                override fun onSatelliteStatusChanged(status: GnssStatus) {
-                    var inUse = 0
-                    for (i in 0 until status.satelliteCount) if (status.usedInFix(i)) inUse++
-                    diagnostics.text = diagnostics.text.toString() +
-                        "\nGNSS衛星: ${status.satelliteCount} 基 / 測位使用中: ${inUse} 基"
+        val root = LinearLayout(this).apply { orientation=1; setPadding(18,18,18,24) }
+        root.addView(label("Advanced Location Controller Pro",24f))
+        root.addView(label("位置情報診断 / 地図 / ルート管理",14f))
+        root.addView(section("地図（OpenStreetMap）"))
+        map = WebView(this).apply {
+            layoutParams=LinearLayout.LayoutParams(-1,340)
+            settings.javaScriptEnabled=true
+            webViewClient=object:WebViewClient(){
+                override fun onPageFinished(view:WebView?,url:String?){
+                    mapReady=true
+                    last?.let { evaluateJavascript("putMarker(" + it.latitude + "," + it.longitude + "," + it.accuracy + ")",null) }
+                    drawRoute()
                 }
             }
-            gnssCallback = callback
-            manager.registerGnssStatusCallback(callback, Handler(Looper.getMainLooper()))
-        } catch (_: SecurityException) {
-            // Permission can be revoked while the screen is open.
-        } catch (_: Exception) {
-            // GNSS status is not available on every device.
+            loadDataWithBaseURL("https://localhost/",mapPage(),"text/html","UTF-8",null)
         }
+        root.addView(map)
+        root.addView(button("現在地の取得を開始"){ startUpdates() })
+        root.addView(button("地図を現在地へ移動"){
+            val l=last
+            if(l==null) toast("先に現在地を取得してください") else map.evaluateJavascript("centerAt(" + l.latitude + "," + l.longitude + ")",null)
+        })
+        root.addView(section("位置情報診断"))
+        info=label("診断中…",14f); root.addView(info)
+        root.addView(button("位置情報権限を許可"){ requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION),10) })
+        root.addView(button("位置情報設定を開く"){ startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) })
+        root.addView(button("模擬位置情報アプリの設定を開く"){ startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) })
+        root.addView(button("診断を更新"){ updateInfo() })
+        root.addView(section("Shizuku接続診断"))
+        shizukuInfo=label("",14f); root.addView(shizukuInfo)
+        root.addView(button("Shizuku権限を要求"){ askShizuku() })
+        root.addView(button("Shizukuアプリを開く"){
+            val i=packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
+            if(i==null) toast("Shizukuがインストールされていません") else startActivity(i)
+        })
+        root.addView(section("ルートプランナー（アプリ内専用）"))
+        val s1=edit("開始緯度","35.681236"); val s2=edit("開始経度","139.767125")
+        val e1=edit("終了緯度","35.689500"); val e2=edit("終了経度","139.691700")
+        fields=listOf(s1,s2,e1,e2)
+        root.addView(label("開始地点",13f)); root.addView(s1); root.addView(s2)
+        root.addView(label("終了地点",13f)); root.addView(e1); root.addView(e2)
+        routeInfo=label("停止中",14f); root.addView(routeInfo)
+        root.addView(button("地図にルートを表示"){ readRoute() })
+        root.addView(button("ルートプレビュー開始"){ startPreview() })
+        root.addView(button("停止"){ stopPreview() })
+        root.addView(button("ルートを端末に保存"){ saveRoute() })
+        root.addView(section("保存済みルート"))
+        historyInfo=label("",13f); root.addView(historyInfo)
+        root.addView(button("履歴を更新"){ refreshHistory() })
+        root.addView(button("履歴をすべて削除"){ getSharedPreferences("routes",0).edit().clear().apply(); refreshHistory() })
+        root.addView(section("安全性・データ"))
+        root.addView(label("地図表示にはインターネット通信が必要です。保存ルートはアプリ専用領域に保存されます。ルートプレビューは本アプリ内だけで座標を計算します。Androidや他アプリの位置情報を書き換えず、第三者アプリの偽装検知・アクセス制御・サーバー検証を回避しません。Shizukuは接続・権限状態の確認にのみ使用します。位置情報更新は画面が終了すると停止します。",13f))
+        setContentView(ScrollView(this).apply { addView(root); isFillViewport=true })
+        Shizuku.addRequestPermissionResultListener(shizukuListener)
+        updateInfo(); updateShizuku(); refreshHistory()
     }
 
-    private fun refreshShizuku() {
-        val running = runCatching { Shizuku.pingBinder() }.getOrDefault(false)
-        val granted = running && runCatching {
-            Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
-        }.getOrDefault(false)
-        shizukuStatus.text = when {
-            !running -> "状態: 未接続（Shizukuアプリでサービスを開始してください）"
-            granted -> "状態: 接続済み・権限許可済み"
-            else -> "状態: 接続済み・追加権限が必要"
+    private fun mapPage() = """
+    <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+    <style>html,body,#m{height:100%;margin:0}</style><script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script></head>
+    <body><div id="m"></div><script>
+    const m=L.map('m').setView([35.681236,139.767125],13);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(m);
+    let marker=null,line=null;
+    function putMarker(a,b,acc){if(marker)m.removeLayer(marker);marker=L.marker([a,b]).addTo(m).bindPopup('現在地 / 精度 '+Math.round(acc)+'m');}
+    function centerAt(a,b){m.setView([a,b],16);}
+    function putRoute(a,b,c,d){if(line)m.removeLayer(line);line=L.polyline([[a,b],[c,d]],{color:'#1565c0',weight:5}).addTo(m);m.fitBounds(line.getBounds(),{padding:[18,18]});}
+    </script></body></html>
+    """.trimIndent()
+
+    private fun label(s:String,size:Float)=TextView(this).apply{text=s;textSize=size;setPadding(0,7,0,7)}
+    private fun section(s:String)=TextView(this).apply{text=s;textSize=18f;setPadding(0,18,0,7)}
+    private fun button(s:String,fn:()->Unit)=Button(this).apply{text=s;isAllCaps=false;setOnClickListener{fn()};layoutParams=LinearLayout.LayoutParams(-1,-2)}
+    private fun edit(h:String,v:String)=EditText(this).apply{hint=h;setText(v);setSingleLine(true);inputType=android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL or android.text.InputType.TYPE_NUMBER_FLAG_SIGNED}
+    private fun toast(s:String)=Toast.makeText(this,s,Toast.LENGTH_SHORT).show()
+    private fun permitted()=checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED
+
+    private fun startUpdates(){
+        if(!permitted()){requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION),10);return}
+        try{
+            val p=if(lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) LocationManager.GPS_PROVIDER else LocationManager.NETWORK_PROVIDER
+            lm.requestLocationUpdates(p,2000L,2f,listener,Looper.getMainLooper())
+            lm.getLastKnownLocation(p)?.let{listener.onLocationChanged(it)}
+            toast("位置情報の取得を開始しました")
+        }catch(_:SecurityException){toast("位置情報権限がありません")}
+    }
+    private fun updateInfo(){
+        if(!::info.isInitialized)return
+        val fine=checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED
+        val coarse=checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED
+        val gps=runCatching{lm.isProviderEnabled(LocationManager.GPS_PROVIDER)}.getOrDefault(false)
+        val net=runCatching{lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)}.getOrDefault(false)
+        val l=last ?: if(permitted()) listOf(LocationManager.GPS_PROVIDER,LocationManager.NETWORK_PROVIDER,LocationManager.PASSIVE_PROVIDER).mapNotNull{runCatching{lm.getLastKnownLocation(it)}.getOrNull()}.maxByOrNull{it.time} else null
+        info.text=buildString{
+            appendLine("端末: "+android.os.Build.MANUFACTURER+" "+android.os.Build.MODEL)
+            appendLine("Android: "+android.os.Build.VERSION.RELEASE+" / API "+android.os.Build.VERSION.SDK_INT)
+            appendLine("精密位置: "+fine+" / 概略位置: "+coarse)
+            appendLine("GPS: "+gps+" / Network: "+net)
+            if(l!=null){
+                appendLine("座標: "+String.format(Locale.US,"%.6f, %.6f",l.latitude,l.longitude))
+                appendLine("精度: "+l.accuracy+" m / Provider: "+(l.provider ?: "不明"))
+                appendLine("時刻: "+DateFormat.getDateTimeInstance().format(Date(l.time)))
+                if(android.os.Build.VERSION.SDK_INT>=18) append("Mock provider: "+l.isFromMockProvider)
+            }else append("位置情報: 未取得")
+        }
+        updateGnss()
+    }
+    private fun updateGnss(){
+        if(!permitted())return
+        try{
+            gnss?.let{lm.unregisterGnssStatusCallback(it)}
+            val cb=object: GnssStatus.Callback(){
+                override fun onSatelliteStatusChanged(s:GnssStatus){
+                    var n=0;for(i in 0 until s.satelliteCount)if(s.usedInFix(i))n++
+                    info.text=info.text.toString().substringBefore("\nGNSS:")+"\nGNSS: "+s.satelliteCount+" 基 / 使用中 "+n+" 基"
+                }
+            }
+            gnss=cb;lm.registerGnssStatusCallback(cb,handler)
+        }catch(_:Exception){}
+    }
+    private fun updateShizuku(){
+        if(!::shizukuInfo.isInitialized)return
+        val active=runCatching{Shizuku.pingBinder()}.getOrDefault(false)
+        val grant=active&&runCatching{Shizuku.checkSelfPermission()==PackageManager.PERMISSION_GRANTED}.getOrDefault(false)
+        shizukuInfo.text=if(!active)"未接続" else if(grant)"接続済み・権限許可済み" else "接続済み・権限未許可"
+    }
+    private fun askShizuku(){
+        if(!runCatching{Shizuku.pingBinder()}.getOrDefault(false)){toast("先にShizukuサービスを開始してください");return}
+        if(runCatching{Shizuku.checkSelfPermission()==PackageManager.PERMISSION_GRANTED}.getOrDefault(false))toast("権限は許可済みです")
+        else runCatching{Shizuku.requestPermission(200)}.onFailure{toast("権限要求に失敗しました")}
+    }
+    private fun readRoute():Boolean{
+        val v=fields.map{it.text.toString().toDoubleOrNull()}
+        if(v.any{it==null}){toast("緯度・経度を入力してください");return false}
+        val x=v.map{it!!}
+        if(x[0] !in -90.0..90.0||x[2] !in -90.0..90.0||x[1] !in -180.0..180.0||x[3] !in -180.0..180.0){toast("座標の範囲が不正です");return false}
+        a=Pair(x[0],x[1]);b=Pair(x[2],x[3]);drawRoute();routeInfo.text="ルートを地図に表示しました";return true
+    }
+    private fun drawRoute(){if(mapReady)map.evaluateJavascript("putRoute("+a.first+","+a.second+","+b.first+","+b.second+")",null)}
+    private fun startPreview(){if(!readRoute())return;step=0;running=true;handler.removeCallbacks(tick);handler.post(tick)}
+    private val tick=object:Runnable{
+        override fun run(){
+            if(!running)return
+            val t=step/60.0
+            val lat=a.first+(b.first-a.first)*t;val lon=a.second+(b.second-a.second)*t
+            routeInfo.text="プレビュー "+step+"/60\n"+String.format(Locale.US,"%.6f, %.6f",lat,lon)
+            if(step>=60){running=false;routeInfo.text=routeInfo.text.toString()+"\n完了"}else{step++;handler.postDelayed(this,1000)}
         }
     }
-
-    private fun requestShizukuPermission() {
-        val running = runCatching { Shizuku.pingBinder() }.getOrDefault(false)
-        if (!running) {
-            Toast.makeText(this, "先にShizukuアプリでサービスを開始してください", Toast.LENGTH_LONG).show()
-            refreshShizuku()
-            return
-        }
-        if (runCatching { Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED }.getOrDefault(false)) {
-            Toast.makeText(this, "Shizuku権限は許可済みです", Toast.LENGTH_SHORT).show()
-        } else {
-            runCatching { Shizuku.requestPermission(SHIZUKU_REQUEST) }
-                .onFailure { Toast.makeText(this, "権限要求に失敗しました: ${it.message}", Toast.LENGTH_LONG).show() }
-        }
-        refreshShizuku()
+    private fun stopPreview(){running=false;handler.removeCallbacks(tick);if(::routeInfo.isInitialized)routeInfo.text="停止中"}
+    private fun saveRoute(){
+        if(!readRoute())return
+        val p=getSharedPreferences("routes",0);val arr=runCatching{JSONArray(p.getString("items","[]"))}.getOrDefault(JSONArray())
+        arr.put(JSONObject().put("a1",a.first).put("a2",a.second).put("b1",b.first).put("b2",b.second).put("time",System.currentTimeMillis()))
+        p.edit().putString("items",arr.toString()).apply();refreshHistory();toast("端末内に保存しました")
     }
-
-    private fun startRoutePreview() {
-        val aLat = startLat.text.toString().toDoubleOrNull()
-        val aLon = startLon.text.toString().toDoubleOrNull()
-        val bLat = endLat.text.toString().toDoubleOrNull()
-        val bLon = endLon.text.toString().toDoubleOrNull()
-        if (aLat == null || aLon == null || bLat == null || bLon == null ||
-            aLat !in -90.0..90.0 || bLat !in -90.0..90.0 ||
-            aLon !in -180.0..180.0 || bLon !in -180.0..180.0
-        ) {
-            Toast.makeText(this, "緯度・経度を正しく入力してください", Toast.LENGTH_LONG).show()
-            return
-        }
-        routeA = Pair(aLat, aLon)
-        routeB = Pair(bLat, bLon)
-        routeStep = 0
-        routeRunning = true
-        handler.removeCallbacks(routeTick)
-        handler.post(routeTick)
-    }
-
-    private val routeTick = object : Runnable {
-        override fun run() {
-            if (!routeRunning) return
-            val t = routeStep.toDouble() / routeSteps.toDouble()
-            val lat = routeA.first + (routeB.first - routeA.first) * t
-            val lon = routeA.second + (routeB.second - routeA.second) * t
-            routeStatus.text = "プレビュー ${routeStep}/${routeSteps}\n緯度: ${"%.6f".format(Locale.US, lat)}\n経度: ${"%.6f".format(Locale.US, lon)}"
-            if (routeStep >= routeSteps) {
-                routeRunning = false
-                routeStatus.text = routeStatus.text.toString() + "\n完了"
-            } else {
-                routeStep++
-                handler.postDelayed(this, 1000L)
+    private fun refreshHistory(){
+        if(!::historyInfo.isInitialized)return
+        val arr=runCatching{JSONArray(getSharedPreferences("routes",0).getString("items","[]"))}.getOrDefault(JSONArray())
+        historyInfo.text=if(arr.length()==0)"保存されたルートはありません" else buildString{
+            for(i in arr.length()-1 downTo 0){val o=arr.optJSONObject(i)?:continue
+                appendLine(String.format(Locale.US,"%d. %.5f, %.5f → %.5f, %.5f",arr.length()-i,o.optDouble("a1"),o.optDouble("a2"),o.optDouble("b1"),o.optDouble("b2")))
+                appendLine("   "+DateFormat.getDateTimeInstance().format(Date(o.optLong("time"))))
             }
         }
     }
-
-    private fun stopRoutePreview() {
-        routeRunning = false
-        handler.removeCallbacks(routeTick)
-        routeStatus.text = "停止中"
-    }
-
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == REQUEST_LOCATION) refreshDiagnostics()
-    }
-
-    override fun onResume() {
-        super.onResume()
-        if (::diagnostics.isInitialized) refreshDiagnostics()
-        if (::shizukuStatus.isInitialized) refreshShizuku()
-    }
-
-    override fun onDestroy() {
-        stopRoutePreview()
-        gnssCallback?.let { callback ->
-            runCatching { (getSystemService(LOCATION_SERVICE) as LocationManager).unregisterGnssStatusCallback(callback) }
-        }
-        Shizuku.removeRequestPermissionResultListener(shizukuPermissionListener)
-        super.onDestroy()
-    }
-
-    companion object {
-        private const val REQUEST_LOCATION = 100
-        private const val SHIZUKU_REQUEST = 200
+    override fun onRequestPermissionsResult(r:Int,p:Array<out String>,g:IntArray){super.onRequestPermissionsResult(r,p,g);if(r==10){updateInfo();if(permitted())startUpdates()}}
+    override fun onResume(){super.onResume();if(::map.isInitialized)map.onResume();updateInfo();updateShizuku()}
+    override fun onPause(){if(::map.isInitialized)map.onPause();super.onPause()}
+    override fun onDestroy(){
+        stopPreview();runCatching{lm.removeUpdates(listener)};gnss?.let{runCatching{lm.unregisterGnssStatusCallback(it)}}
+        Shizuku.removeRequestPermissionResultListener(shizukuListener);if(::map.isInitialized)map.destroy();super.onDestroy()
     }
 }
