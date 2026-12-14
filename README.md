@@ -13,9 +13,11 @@ Personal-use, consent-based Japanese reference-audio text-to-speech Space.
 
 ## Model and license
 
-This Space uses the Japanese community checkpoint from [Jmica/F5TTS](https://huggingface.co/Jmica/F5TTS), revision `6bed3f318d92e37b97164ece0e2f90153b09a4e5`. The checkpoint repository currently declares **CC-BY-NC-SA-4.0** metadata. The model card describes the Japanese weights as preliminary/test quality. This is not an official production-grade Japanese voice model and cannot guarantee an exact identity match. The F5-TTS source code has a separate license; the checkpoint's license still applies.
+This Space uses the Japanese community checkpoint from [Jmica/F5TTS](https://huggingface.co/Jmica/F5TTS), revision `6bed3f318d92e37b97164ece0e2f90153b09a4e5`. The Hugging Face repository metadata declares **CC-BY-NC-SA-4.0**, while the model README text says **CC-BY-NC-4.0**. Because those notices differ, treat the checkpoint under the more restrictive non-commercial/share-alike interpretation and verify the exact rights with the model publisher before redistribution or any commercial use. F5-TTS source code has a separate MIT license; that does not replace the model-weight or training-data terms.
 
-Use only your own voice or a voice whose speaker has explicitly authorized cloning. Non-commercial personal use only unless you obtain additional rights.
+The model README describes the Japanese checkpoint as a preliminary test model. It may sound natural on clean samples, but it is not a guaranteed production-grade model and cannot promise an exact identity match. Evaluate it with your own sample before relying on its quality.
+
+Use only your own voice or a voice whose speaker has explicitly authorized cloning. Do not use this checkpoint commercially unless you have independently secured permission and verified all applicable model and dataset rights.
 
 ## Hardware and free-use limits
 
