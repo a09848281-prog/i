@@ -3,6 +3,8 @@ package jp.a09848281.locationcontroller
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.pm.PackageManager
 import android.location.*
 import android.os.Bundle
@@ -63,6 +65,8 @@ class MainActivity : Activity() {
         }
         root.addView(map)
         root.addView(button("現在地の取得を開始"){ startUpdates() })
+        root.addView(button("現在地の座標をコピー"){ val l=last; if(l==null) toast("現在地がありません") else { val cb=getSystemService(CLIPBOARD_SERVICE) as ClipboardManager; cb.setPrimaryClip(ClipData.newPlainText("coordinates", String.format(Locale.US,"%.6f, %.6f",l.latitude,l.longitude))); toast("座標をコピーしました") } })
+        root.addView(button("診断情報を共有"){ val send=Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, info.text.toString()); startActivity(Intent.createChooser(send,"診断情報を共有")) })
         root.addView(button("地図を現在地へ移動"){
             val l=last
             if(l==null) toast("先に現在地を取得してください") else map.evaluateJavascript("centerAt(" + l.latitude + "," + l.longitude + ")",null)
@@ -126,9 +130,16 @@ class MainActivity : Activity() {
     private fun startUpdates(){
         if(!permitted()){requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION),10);return}
         try{
-            val p=if(lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) LocationManager.GPS_PROVIDER else LocationManager.NETWORK_PROVIDER
-            lm.requestLocationUpdates(p,2000L,2f,listener,Looper.getMainLooper())
-            lm.getLastKnownLocation(p)?.let{listener.onLocationChanged(it)}
+            var requested = false
+            for (provider in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) {
+                if (runCatching { lm.isProviderEnabled(provider) }.getOrDefault(false)) {
+                    runCatching { lm.requestLocationUpdates(provider, 2000L, 2f, listener, Looper.getMainLooper()); requested = true }
+                    runCatching { lm.getLastKnownLocation(provider) }.getOrNull()?.let { cached ->
+                        if (last == null || cached.time > last!!.time) listener.onLocationChanged(cached)
+                    }
+                }
+            }
+            if (!requested) toast("利用できる測位プロバイダーがありません")
             toast("位置情報の取得を開始しました")
         }catch(_:SecurityException){toast("位置情報権限がありません")}
     }
@@ -147,6 +158,9 @@ class MainActivity : Activity() {
             if(l!=null){
                 appendLine("座標: "+String.format(Locale.US,"%.6f, %.6f",l.latitude,l.longitude))
                 appendLine("精度: "+l.accuracy+" m / Provider: "+(l.provider ?: "不明"))
+                if (l.hasAltitude()) appendLine("高度: "+String.format(Locale.US,"%.1f m",l.altitude))
+                if (l.hasSpeed()) appendLine("速度: "+String.format(Locale.US,"%.2f m/s",l.speed))
+                if (l.hasBearing()) appendLine("方位: "+String.format(Locale.US,"%.1f°",l.bearing))
                 appendLine("時刻: "+DateFormat.getDateTimeInstance().format(Date(l.time)))
                 if(android.os.Build.VERSION.SDK_INT>=18) append("Mock provider: "+l.isFromMockProvider)
             }else append("位置情報: 未取得")
@@ -181,16 +195,18 @@ class MainActivity : Activity() {
         val v=fields.map{it.text.toString().toDoubleOrNull()}
         if(v.any{it==null}){toast("緯度・経度を入力してください");return false}
         val x=v.map{it!!}
-        if(x[0] !in -90.0..90.0||x[2] !in -90.0..90.0||x[1] !in -180.0..180.0||x[3] !in -180.0..180.0){toast("座標の範囲が不正です");return false}
-        a=Pair(x[0],x[1]);b=Pair(x[2],x[3]);drawRoute();routeInfo.text="ルートを地図に表示しました";return true
+        if (!RouteMath.validCoordinate(x[0], x[1]) || !RouteMath.validCoordinate(x[2], x[3])) { toast("座標の範囲が不正です"); return false }
+        a=Pair(x[0],x[1]);b=Pair(x[2],x[3]);drawRoute()
+        routeInfo.text="直線距離: "+String.format(Locale.US,"%.2f km",RouteMath.distanceKm(a.first,a.second,b.first,b.second))
+        return true
     }
     private fun drawRoute(){if(mapReady)map.evaluateJavascript("putRoute("+a.first+","+a.second+","+b.first+","+b.second+")",null)}
     private fun startPreview(){if(!readRoute())return;step=0;running=true;handler.removeCallbacks(tick);handler.post(tick)}
     private val tick=object:Runnable{
         override fun run(){
             if(!running)return
-            val t=step/60.0
-            val lat=a.first+(b.first-a.first)*t;val lon=a.second+(b.second-a.second)*t
+            val point=RouteMath.interpolate(a.first,a.second,b.first,b.second,step/60.0)
+            val lat=point.first;val lon=point.second
             routeInfo.text="プレビュー "+step+"/60\n"+String.format(Locale.US,"%.6f, %.6f",lat,lon)
             if(step>=60){running=false;routeInfo.text=routeInfo.text.toString()+"\n完了"}else{step++;handler.postDelayed(this,1000)}
         }
