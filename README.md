@@ -1,27 +1,24 @@
 # Advanced Location Controller Pro
 
-Android 13+ Kotlin app for **consented location testing and diagnostics**.
+Android location diagnostics and local-only route simulation app.
 
-## Scope
+## Features
+- Runtime location permission and provider diagnostics.
+- Last-known location and accuracy display.
+- GNSS satellite status when exposed by the device.
+- Route interpolation preview inside this app.
+- Optional Shizuku connection and permission status.
 
-- User-selected mock locations for testing apps that the user owns or is authorized to test.
-- Route simulation with explicit start/stop controls.
-- Location permission, provider, GNSS, and update diagnostics.
-- Optional Shizuku integration is planned for additional system diagnostics only.
-
-This project does not attempt to bypass Bump or another third-party app's spoofing detection, server-side validation, or trust controls. A mock location is marked as mock by Android and may be rejected by apps or services.
+## Safety boundary
+The route simulator only calculates and displays coordinates inside this app. It does not inject coordinates into Android or other apps. This project does not spoof location for Bump or other third-party services, bypass mock-location detection, modify another app, or defeat server-side location validation. Android mock locations are explicitly marked as mock and may be rejected by other apps.
 
 ## Target
-
-- Android 13+ (minSdk 26 planned; targetSdk 35)
-- Kotlin
-- No root required
-- No paid service required
+- Android 8.0+ (minSdk 26), target Android 13+ devices.
+- Kotlin, Android Gradle Plugin 8.7.3, Gradle 8.9, JDK 17.
+- Root is not required. Shizuku is optional and is only used for connection/permission status in this release.
 
 ## Build
-
-Open this repository in Android Studio and let Gradle sync. The GitHub Actions workflow builds a debug APK on pushes and pull requests.
+Open the repository in Android Studio and sync Gradle. GitHub Actions builds a debug APK on pushes to main and pull requests. Download the APK from the workflow run Artifacts section.
 
 ## Permissions
-
-The app requests location permissions only when the corresponding feature is used. Background location and foreground-service behavior will be documented and requested separately where required by Android.
+Only foreground coarse/fine location permissions are requested. Background location, accessibility, notification listener, usage access, and device-owner privileges are not requested because the current feature set does not need them.
