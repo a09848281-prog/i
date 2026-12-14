@@ -162,7 +162,7 @@ class CloudTtsClient {
         val resultUrl = info?.optString("url").orEmpty()
         val resultPath = when (first) {
             is String -> first
-            is JSONObject -> info.optString("path")
+            is JSONObject -> info?.optString("path").orEmpty()
             else -> ""
         }
 
