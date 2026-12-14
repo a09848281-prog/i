@@ -33,6 +33,7 @@ class MainActivity : Activity() {
     private val lm by lazy { getSystemService(LOCATION_SERVICE) as LocationManager }
     private var mapReady = false
     private var running = false
+    private var trackingRequested = false
     private var step = 0
     private var a = Pair(35.681236,139.767125)
     private var b = Pair(35.6895,139.6917)
@@ -65,6 +66,7 @@ class MainActivity : Activity() {
         }
         root.addView(map)
         root.addView(button("現在地の取得を開始"){ startUpdates() })
+        root.addView(button("位置情報の取得を停止"){ stopUpdates() })
         root.addView(button("現在地の座標をコピー"){ val l=last; if(l==null) toast("現在地がありません") else { val cb=getSystemService(CLIPBOARD_SERVICE) as ClipboardManager; cb.setPrimaryClip(ClipData.newPlainText("coordinates", String.format(Locale.US,"%.6f, %.6f",l.latitude,l.longitude))); toast("座標をコピーしました") } })
         root.addView(button("診断情報を共有"){ val send=Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, info.text.toString()); startActivity(Intent.createChooser(send,"診断情報を共有")) })
         root.addView(button("地図を現在地へ移動"){
@@ -130,6 +132,8 @@ class MainActivity : Activity() {
 
     private fun startUpdates(){
         if(!permitted()){requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION),10);return}
+        trackingRequested = true
+        runCatching { lm.removeUpdates(listener) }
         try{
             var requested = false
             for (provider in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) {
@@ -144,6 +148,14 @@ class MainActivity : Activity() {
             toast("位置情報の取得を開始しました")
         }catch(_:SecurityException){toast("位置情報権限がありません")}
     }
+    private fun stopUpdates(){
+        trackingRequested = false
+        runCatching { lm.removeUpdates(listener) }
+        gnss?.let { runCatching { lm.unregisterGnssStatusCallback(it) } }
+        gnss = null
+        updateInfo()
+        toast("位置情報の取得を停止しました")
+    }
     private fun updateInfo(){
         if(!::info.isInitialized)return
         val fine=checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED
@@ -156,6 +168,7 @@ class MainActivity : Activity() {
             appendLine("Android: "+android.os.Build.VERSION.RELEASE+" / API "+android.os.Build.VERSION.SDK_INT)
             appendLine("精密位置: "+fine+" / 概略位置: "+coarse)
             appendLine("GPS: "+gps+" / Network: "+net)
+            appendLine("継続取得: "+if(trackingRequested) "有効" else "停止")
             if(l!=null){
                 appendLine("座標: "+String.format(Locale.US,"%.6f, %.6f",l.latitude,l.longitude))
                 appendLine("精度: "+l.accuracy+" m / Provider: "+(l.provider ?: "不明"))
@@ -243,8 +256,20 @@ class MainActivity : Activity() {
         }
     }
     override fun onRequestPermissionsResult(r:Int,p:Array<out String>,g:IntArray){super.onRequestPermissionsResult(r,p,g);if(r==10){updateInfo();if(permitted())startUpdates()}}
-    override fun onResume(){super.onResume();if(::map.isInitialized)map.onResume();updateInfo();updateShizuku()}
-    override fun onPause(){if(::map.isInitialized)map.onPause();super.onPause()}
+    override fun onResume(){
+        super.onResume()
+        if(::map.isInitialized)map.onResume()
+        updateInfo()
+        updateShizuku()
+        if(trackingRequested) startUpdates()
+    }
+    override fun onPause(){
+        runCatching { lm.removeUpdates(listener) }
+        gnss?.let { runCatching { lm.unregisterGnssStatusCallback(it) } }
+        gnss = null
+        if(::map.isInitialized)map.onPause()
+        super.onPause()
+    }
     override fun onDestroy(){
         stopPreview();runCatching{lm.removeUpdates(listener)};gnss?.let{runCatching{lm.unregisterGnssStatusCallback(it)}}
         Shizuku.removeRequestPermissionResultListener(shizukuListener);if(::map.isInitialized)map.destroy();super.onDestroy()
