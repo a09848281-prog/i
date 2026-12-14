@@ -207,11 +207,6 @@ class MainActivity : Activity() {
         }
         card.addView(text(title, 18f, true, Color.rgb(30, 48, 74)))
         card.addView(View(this), LinearLayout.LayoutParams(1, dp(8)))
-        val params = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { bottomMargin = dp(14) }
-        root.addView(card, params)
         return card
     }
 
