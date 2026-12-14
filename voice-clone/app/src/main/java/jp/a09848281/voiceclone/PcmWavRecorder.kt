@@ -64,7 +64,12 @@ class PcmWavRecorder {
                             output.write(buffer, 0, count)
                             byteCount += count
                         } else if (count < 0) {
-                            throw IllegalStateException("マイクから音声を読み取れませんでした（" + count + "）。")
+                            if (recording) {
+                                throw IllegalStateException("マイクから音声を読み取れませんでした（" + count + "）。")
+                            }
+                            // AudioRecord.stop() may unblock a blocking read with a negative result.
+                            // Treat that as a normal stop, then finalize the WAV header below.
+                            break
                         }
                     }
                     output.flush()
