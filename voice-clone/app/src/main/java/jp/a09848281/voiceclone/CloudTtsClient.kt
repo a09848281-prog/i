@@ -20,6 +20,10 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 class CloudTtsClient {
+    companion object {
+        const val DEFAULT_SPACE_URL = "https://qwen-qwen3-tts.hf.space"
+    }
+
     private val http = OkHttpClient.Builder()
         .connectTimeout(45, TimeUnit.SECONDS)
         .writeTimeout(120, TimeUnit.SECONDS)
@@ -33,7 +37,6 @@ class CloudTtsClient {
         referenceAudio: File,
         referenceText: String,
         targetText: String,
-        speed: Float,
         outputDirectory: File,
         onProgress: (String) -> Unit
     ): File {
@@ -43,7 +46,6 @@ class CloudTtsClient {
         require(referenceText.isNotBlank()) { "声サンプルの文字起こしがありません。" }
         require(targetText.isNotBlank()) { "読み上げる文章を入力してください。" }
         require(targetText.length <= 500) { "文章は500文字以内にしてください。" }
-        require(speed in 0.8f..1.2f) { "速度の値が範囲外です。" }
 
         val base = SpaceUrl.normalize(spaceUrl)
         onProgress("声サンプルをHTTPSでクラウドへ送信中…")
@@ -60,11 +62,12 @@ class CloudTtsClient {
             .put(fileData)
             .put(referenceText)
             .put(targetText)
-            .put(speed.toDouble())
-            .put(true)
+            .put("Japanese")
+            .put(false)
+            .put("1.7B")
 
         val request = Request.Builder()
-            .url("$base/gradio_api/call/synthesize")
+            .url("$base/gradio_api/call/generate_voice_clone")
             .apply { addAuthHeader(token) }
             .post(
                 JSONObject().put("data", input).toString()
@@ -83,7 +86,7 @@ class CloudTtsClient {
         }
 
         onProgress("生成結果を待っています…")
-        val resultJson = waitForResult(base, token, eventId)
+        val resultJson = waitForResult(base, token, "generate_voice_clone", eventId)
         onProgress("生成音声をダウンロード中…")
         return downloadResult(base, token, resultJson, outputDirectory)
     }
@@ -116,10 +119,10 @@ class CloudTtsClient {
         }
     }
 
-    private fun waitForResult(base: String, token: String, eventId: String): String {
+    private fun waitForResult(base: String, token: String, endpoint: String, eventId: String): String {
         val encodedId = URLEncoder.encode(eventId, StandardCharsets.UTF_8.name())
         val request = Request.Builder()
-            .url("$base/gradio_api/call/synthesize/$encodedId")
+            .url("$base/gradio_api/call/$endpoint/$encodedId")
             .header("Accept", "text/event-stream")
             .apply { addAuthHeader(token) }
             .get()
