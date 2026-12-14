@@ -1,24 +1,19 @@
 # Advanced Location Controller Pro
 
-Android location diagnostics and local-only route simulation app.
+Android location diagnostics, OpenStreetMap view, and local route planner.
 
-## Features
-- Runtime location permission and provider diagnostics.
-- Last-known location and accuracy display.
-- GNSS satellite status when exposed by the device.
-- Route interpolation preview inside this app.
-- Optional Shizuku connection and permission status.
+- Runtime coarse/fine location permission and GPS/network provider diagnostics.
+- Live location updates while the Activity is active; last fix, accuracy, provider, timestamp, and mock-provider flag.
+- GNSS satellite count and satellites used in fix when supported by the device.
+- OpenStreetMap map, current-position marker, and route polyline. Internet is required for map tiles and Leaflet CDN.
+- Coordinate validation, local route preview, and locally saved route history.
+- Shizuku connection/permission status only; no arbitrary shell execution.
 
-## Safety boundary
-The route simulator only calculates and displays coordinates inside this app. It does not inject coordinates into Android or other apps. This project does not spoof location for Bump or other third-party services, bypass mock-location detection, modify another app, or defeat server-side location validation. Android mock locations are explicitly marked as mock and may be rejected by other apps.
-
-## Target
-- Android 8.0+ (minSdk 26), target Android 13+ devices.
-- Kotlin, Android Gradle Plugin 8.7.3, Gradle 8.9, JDK 17.
-- Root is not required. Shizuku is optional and is only used for connection/permission status in this release.
+## Safety and privacy
+Route preview calculates coordinates only inside this app. It does not inject locations into Android or other apps, bypass mock-location detection, modify third-party apps, or defeat server-side checks. Use Android Developer Options mock-location provider only for apps and test environments you own or are authorized to test. Location updates stop when the Activity is destroyed. Saved routes remain in app-private storage until cleared or the app is uninstalled.
 
 ## Build
-Open the repository in Android Studio and sync Gradle. GitHub Actions builds a debug APK on pushes to main and pull requests. Download the APK from the workflow run Artifacts section.
+GitHub Actions runs `gradle assembleDebug` on pushes and pull requests. Download the `advanced-location-controller-debug` artifact from a successful run. JDK 17, Gradle 8.9, Android Gradle Plugin 8.7.3, compile SDK 35.
 
 ## Permissions
-Only foreground coarse/fine location permissions are requested. Background location, accessibility, notification listener, usage access, and device-owner privileges are not requested because the current feature set does not need them.
+INTERNET, ACCESS_COARSE_LOCATION, ACCESS_FINE_LOCATION. No background tracking, accessibility, notification listener, device-owner, or root privileges are requested.
