@@ -100,7 +100,7 @@ class MainActivity : Activity() {
 
         val connectionCard = section("クラウドAI接続")
         connectionCard.addView(text(
-            "無料のHugging Face Spaceで日本語F5-TTSを実行します。",
+            "無料枠のあるHugging Face SpaceでQwen3-TTS 1.7Bを実行します。",
             13f, false, Color.DKGRAY
         ))
         connectionCard.addView(actionButton("接続設定", Color.rgb(42, 120, 232)) {
