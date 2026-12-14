@@ -54,7 +54,7 @@ def validate_audio(path: str) -> None:
 
 def split_japanese_text(text: str, max_chars: int = 90) -> list[str]:
     """Split Japanese text into short, sentence-aware chunks."""
-    remaining = re.sub(r"\\s+", " ", text).strip()
+    remaining = re.sub(r"\s+", " ", text).strip()
     chunks: list[str] = []
     while len(remaining) > max_chars:
         cut = max_chars
