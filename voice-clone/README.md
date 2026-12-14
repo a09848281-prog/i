@@ -7,17 +7,15 @@ Android-first Japanese voice-reference TTS app. The Android app records/imports 
 - `voice-clone-studio`: Android app source and APK build workflow.
 - `voice-clone-space`: Hugging Face Space root files (`README.md`, `app.py`, `requirements.txt`) for the AI backend.
 
-## Japanese voice engine and model license
+## Japanese voice engine
 
-The Space uses F5-TTS with the Japanese community checkpoint `Jmica/F5TTS`, pinned to revision `6bed3f318d92e37b97164ece0e2f90153b09a4e5`. The checkpoint is about 5.4 GB. There is a license-notice discrepancy: the Hugging Face repository metadata says `CC-BY-NC-SA-4.0`, while its README text says `CC-BY-NC-4.0`. Treat the weights under the more restrictive non-commercial/share-alike interpretation and verify rights with the publisher before redistribution or any commercial use. The F5-TTS source code has a separate MIT license; it does not replace the weights' conditions.
+The Space uses the official `Qwen/Qwen3-TTS-12Hz-1.7B-Base` model. Qwen documents the Base model as supporting rapid 3-second voice cloning and Japanese among its ten supported languages. The model repository declares Apache-2.0. The 1.7B model is approximately 4.54 GB. This is a strong multilingual open model candidate, but actual voice similarity and pronunciation have not yet been tested with your recording, and exact identity matching cannot be guaranteed.
 
-The checkpoint card describes the Japanese model as a preliminary test model, not a guaranteed production-grade model. Voice similarity depends on clean reference audio and exact transcription, and an exact identity match cannot be promised.
-
-This first version stores voice reference clips and their transcripts on the phone. It does not fine-tune or create a separately trained speaker model. At each generation, the selected recording and the target text are passed to F5-TTS as reference conditioning.
+This first version stores voice reference clips and their transcripts on the phone. It does not fine-tune or permanently train a separate speaker model. At each generation, the selected recording is used to build a reference prompt and condition the model. The reference prompt is reused for all text chunks within that generation request.
 
 ## Free cloud limits
 
-The included deployment target is Hugging Face Spaces ZeroGPU. Free accounts currently receive 5 GPU minutes per day; requests can queue or the Space can be unavailable. This is suitable for evaluation and light personal use, not unlimited production. First startup can be slow because the Japanese checkpoint is large. Google Colab is not used as an always-on public API host.
+The included deployment target is Hugging Face Spaces ZeroGPU. Free accounts currently receive 5 GPU minutes per day. Hosting your own free ZeroGPU Space also requires a verified email and an account older than 30 days in good standing. Requests can queue or the Space can be unavailable. This is suitable for personal testing, not unlimited production. Google Colab is not used as an always-on public API host.
 
 ## Set up the Space once
 
@@ -44,6 +42,7 @@ Build settings: JDK 17, Gradle 8.9, Android Gradle Plugin 8.7.3, compile SDK 35,
 ## Recording guidance
 
 - Aim for a clean, natural 8–12 second sample in a quiet room.
+- The recorder stops at 30 seconds; the Space accepts reference clips from 3 to 30 seconds.
 - Use one speaker, avoid music and background noise, and speak naturally.
 - Enter an exact transcript of the audio. Transcript mismatch can noticeably reduce pronunciation and voice similarity.
 - Imported reference audio must be WAV; app recordings are saved as 16 kHz mono PCM WAV.
@@ -51,14 +50,15 @@ Build settings: JDK 17, Gradle 8.9, Android Gradle Plugin 8.7.3, compile SDK 35,
 
 ## Privacy and safety
 
-Only register your own voice or a voice whose speaker has explicitly authorized this use. The app asks for confirmation before saving a voice profile, and the Space checks consent again before generation. Reference clips and the entered text are sent to the configured Space only after the user presses Generate. The Space configures temporary file cleanup, but this is not a guarantee of instant deletion; review the provider's privacy policy and keep the Space private.
+Only register your own voice or a voice whose speaker has explicitly authorized this use. The app asks for confirmation before saving a voice profile, and the Space checks consent again before generation. Reference clips and the entered text are sent to the configured Space only after the user presses Generate. The Space configures temporary file cleanup, but this is not a guarantee of immediate deletion; review the hosting provider's privacy policy and keep the Space private.
 
 Voice reference audio and generated audio are not committed to Git. The read token is encrypted on the Android device.
 
-## Current scope / known limitations
+## Current scope and limitations
 
-- Japanese reference-conditioned zero-shot TTS (no speaker fine-tuning or permanent cloud model training).
-- WAV output in this release.
-- Speed control (0.8x–1.2x) is included.
-- Dedicated emotion controls, model training, multi-paragraph chunking, and high-quality offline inference are not included yet.
-- The current Japanese community checkpoint is preliminary; compare multiple clean samples before judging quality.
+- Japanese zero-shot voice cloning using Qwen3-TTS 1.7B Base.
+- Multiple saved local voice profiles and saved-sample preview.
+- WAV generation, playback, export/share and speed control (0.8x–1.2x).
+- Dedicated emotion instruction controls are not exposed by the Base voice-cloning API in this version.
+- No offline high-quality generation, permanent voice fine-tuning or MP3 encoder yet.
+- The Qwen3 Base model's multilingual support is documented by its publisher; real-world similarity still needs to be evaluated with your own sample and deployed Space.
