@@ -278,8 +278,9 @@ async function generateSpeech() {
       "voice-reference." + (selectedProfile.audio.type.includes("mp4") ? "m4a" : selectedProfile.audio.type.includes("webm") ? "webm" : "wav"),
       { type: selectedProfile.audio.type || "audio/wav" }
     );
+    const uploadedReference = await handle_file(referenceFile);
     const result = await client.predict("/generate_voice_clone", [
-      handle_file(referenceFile),
+      uploadedReference,
       selectedProfile.transcript,
       target,
       "Japanese",
