@@ -579,9 +579,8 @@ class MainActivity : Activity() {
                     status("WAVファイルを保存しました。")
                 }.onFailure {
                     status("保存エラー: " + (it.message ?: "エラー"))
-                } finally {
-                    pendingExport = null
                 }
+                pendingExport = null
             }
         }
     }
