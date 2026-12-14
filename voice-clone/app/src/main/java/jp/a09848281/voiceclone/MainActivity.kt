@@ -125,6 +125,9 @@ class MainActivity : Activity() {
         voiceActions.addView(recordButton, linearWeightParams())
         voiceActions.addView(importButton, linearWeightParams())
         voiceCard.addView(voiceActions, matchWrap())
+        voiceCard.addView(actionButton("▶ 選択した声のサンプルを試聴", Color.rgb(234, 242, 255), Color.rgb(42, 100, 180)) {
+            previewSelectedVoice()
+        })
         voiceCard.addView(actionButton("選択した声を削除", Color.rgb(234, 239, 246), Color.rgb(55, 70, 92)) {
             deleteSelectedVoice()
         })
@@ -490,6 +493,37 @@ class MainActivity : Activity() {
         if (::playButton.isInitialized) playButton.isEnabled = enabled
         if (::exportButton.isInitialized) exportButton.isEnabled = enabled
         if (::shareButton.isInitialized) shareButton.isEnabled = enabled
+    }
+
+    private fun previewSelectedVoice() {
+        val profile = selectedProfile()
+        if (profile == null) {
+            status("試聴するボイスがありません。")
+            return
+        }
+        val file = repository.audioFile(profile)
+        if (!file.isFile) {
+            status("保存したボイスの音声ファイルが見つかりません。")
+            return
+        }
+        runCatching {
+            mediaPlayer?.release()
+            mediaPlayer = MediaPlayer().apply {
+                setDataSource(file.absolutePath)
+                setOnPreparedListener { player ->
+                    player.start()
+                    status("「" + profile.name + "」のサンプルを再生中…")
+                }
+                setOnCompletionListener { status("ボイスサンプルの再生が終了しました。") }
+                setOnErrorListener { _, what, extra ->
+                    status("サンプル再生エラー（" + what + " / " + extra + "）")
+                    true
+                }
+                prepareAsync()
+            }
+        }.onFailure {
+            status("サンプルを再生できません: " + (it.message ?: "エラー"))
+        }
     }
 
     private fun playLatest() {
