@@ -1,0 +1,34 @@
+name: Voice Clone Space Python Checks
+
+on:
+  push:
+    branches: [ voice-clone-space ]
+    paths:
+      - "app.py"
+      - "requirements.txt"
+      - "tests/**"
+      - ".github/workflows/voice-clone-space-check.yml"
+  pull_request:
+    branches: [ voice-clone-space ]
+    paths:
+      - "app.py"
+      - "requirements.txt"
+      - "tests/**"
+      - ".github/workflows/voice-clone-space-check.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - name: Compile Python source
+        run: python -m py_compile app.py tests/test_app_chunker.py
+      - name: Test Japanese text chunking
+        run: python -m unittest discover -s tests -v
