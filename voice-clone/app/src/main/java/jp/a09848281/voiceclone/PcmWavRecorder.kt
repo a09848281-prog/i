@@ -11,7 +11,7 @@ import kotlin.concurrent.thread
 class PcmWavRecorder {
     companion object {
         private const val SAMPLE_RATE = 16_000
-        private const val MAX_RECORDING_MS = 45_000L
+        private const val MAX_RECORDING_MS = 30_000L
     }
 
     @Volatile private var recording = false
