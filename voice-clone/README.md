@@ -9,7 +9,9 @@ Android-first Japanese voice-reference TTS app. The Android app records/imports 
 
 ## Japanese voice engine and model license
 
-The Space uses F5-TTS with the Japanese community checkpoint `Jmica/F5TTS`, pinned to revision `6bed3f318d92e37b97164ece0e2f90153b09a4e5`. The checkpoint is about 5.4 GB. Its Hugging Face repository currently declares `CC-BY-NC-SA-4.0` metadata. This means the included checkpoint is for non-commercial use under its license terms; do not use it commercially without independently obtaining the necessary rights. The checkpoint card describes it as a preliminary Japanese test model. The app cannot promise an exact identity match. The F5-TTS source code is MIT-licensed, but that does not change the model-weight license.
+The Space uses F5-TTS with the Japanese community checkpoint `Jmica/F5TTS`, pinned to revision `6bed3f318d92e37b97164ece0e2f90153b09a4e5`. The checkpoint is about 5.4 GB. There is a license-notice discrepancy: the Hugging Face repository metadata says `CC-BY-NC-SA-4.0`, while its README text says `CC-BY-NC-4.0`. Treat the weights under the more restrictive non-commercial/share-alike interpretation and verify rights with the publisher before redistribution or any commercial use. The F5-TTS source code has a separate MIT license; it does not replace the weights' conditions.
+
+The checkpoint card describes the Japanese model as a preliminary test model, not a guaranteed production-grade model. Voice similarity depends on clean reference audio and exact transcription, and an exact identity match cannot be promised.
 
 This first version stores voice reference clips and their transcripts on the phone. It does not fine-tune or create a separately trained speaker model. At each generation, the selected recording and the target text are passed to F5-TTS as reference conditioning.
 
