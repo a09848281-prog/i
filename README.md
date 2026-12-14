@@ -21,7 +21,7 @@ The 1.7B weights are approximately 4.54 GB. The tokenizer assets are downloaded 
 
 The Space follows the official Qwen3-TTS ZeroGPU demo runtime: Python 3.12, PyTorch 2.8.0, Transformers 4.57.3, Accelerate 1.12.0, and SDPA attention. Only the 1.7B Base model is loaded; the larger demo's VoiceDesign and CustomVoice models are intentionally omitted to reduce memory use.
 
-Select **ZeroGPU** hardware in Space settings. A free ZeroGPU account has a small daily GPU quota (currently documented as 5 GPU minutes per day); requests may queue, the Space may sleep, and no unlimited free inference is promised. This is suitable for personal trials, not guaranteed continuous production.
+Select **ZeroGPU** hardware in Space settings. A free ZeroGPU account has a small daily GPU quota (currently documented as 5 GPU minutes per day). Hosting your own free ZeroGPU Space also requires a verified email and an account older than 30 days in good standing. Requests may queue, the Space may sleep, and no unlimited free inference is promised. This is suitable for personal trials, not guaranteed continuous production.
 
 ## API used by the Android app
 
