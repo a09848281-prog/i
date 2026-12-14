@@ -1,6 +1,9 @@
 import os
+import re
 import tempfile
 from pathlib import Path
+
+import numpy as np
 
 import gradio as gr
 import soundfile as sf
@@ -49,6 +52,25 @@ def validate_audio(path: str) -> None:
         raise gr.Error("対応していないサンプルレートです。")
 
 
+def split_japanese_text(text: str, max_chars: int = 90) -> list[str]:
+    """Split Japanese text into short, sentence-aware chunks."""
+    remaining = re.sub(r"\\s+", " ", text).strip()
+    chunks: list[str] = []
+    while len(remaining) > max_chars:
+        cut = max_chars
+        # Prefer punctuation near the end of the target window.
+        for punctuation in ("。", "！", "？", "!", "?", "、", "，", ",", " "):
+            position = remaining.rfind(punctuation, 0, max_chars + 1)
+            if position >= max_chars // 2:
+                cut = position + 1
+                break
+        chunks.append(remaining[:cut].strip())
+        remaining = remaining[cut:].strip()
+    if remaining:
+        chunks.append(remaining)
+    return [chunk for chunk in chunks if chunk]
+
+
 @spaces.GPU(duration=120)
 def synthesize(reference_audio, reference_text, target_text, speed, consent, progress=gr.Progress()):
     if not consent:
@@ -65,20 +87,45 @@ def synthesize(reference_audio, reference_text, target_text, speed, consent, pro
         raise gr.Error("速度は0.8～1.2の範囲にしてください。")
 
     validate_audio(reference_audio)
-    progress(0.05, desc="参照音声を確認中")
+    chunks = split_japanese_text(target_text)
+    if not chunks:
+        raise gr.Error("読み上げる文章を確認してください。")
+
     fd, output_path = tempfile.mkstemp(prefix="voice_clone_", suffix=".wav")
     os.close(fd)
     try:
-        progress(0.15, desc="日本語音声を生成中")
-        tts.infer(
-            ref_file=reference_audio,
-            ref_text=reference_text.strip(),
-            gen_text=target_text.strip(),
-            speed=float(speed),
-            nfe_step=32,
-            cfg_strength=2.0,
-            file_wave=output_path,
-        )
+        generated_audio = []
+        sample_rate = None
+        silence = None
+
+        for index, chunk in enumerate(chunks, start=1):
+            progress(
+                (index - 1) / len(chunks),
+                desc=f"日本語音声を生成中（{index}/{len(chunks)}）",
+            )
+            audio, current_rate, _ = tts.infer(
+                ref_file=reference_audio,
+                ref_text=reference_text.strip(),
+                gen_text=chunk,
+                speed=float(speed),
+                nfe_step=32,
+                cfg_strength=2.0,
+                file_wave=None,
+            )
+            audio = np.asarray(audio, dtype=np.float32).reshape(-1)
+            if audio.size == 0:
+                raise gr.Error("音声の一部を生成できませんでした。")
+            if sample_rate is None:
+                sample_rate = int(current_rate)
+                silence = np.zeros(int(sample_rate * 0.18), dtype=np.float32)
+            elif sample_rate != int(current_rate):
+                raise gr.Error("生成音声のサンプルレートが一致しません。")
+            generated_audio.append(audio)
+            if index < len(chunks):
+                generated_audio.append(silence)
+
+        combined_audio = np.concatenate(generated_audio)
+        sf.write(output_path, combined_audio, sample_rate)
         if not Path(output_path).is_file() or Path(output_path).stat().st_size < 44:
             raise gr.Error("音声の生成に失敗しました。短い文章で再試行してください。")
         progress(1.0, desc="生成完了")
@@ -89,7 +136,6 @@ def synthesize(reference_audio, reference_text, target_text, speed, consent, pro
         except Exception:
             pass
         raise
-
 
 with gr.Blocks(title="Voice Clone Studio — Japanese") as demo:
     gr.Markdown(
