@@ -95,6 +95,7 @@ class MainActivity : Activity() {
         root.addView(button("ルートプレビュー開始"){ startPreview() })
         root.addView(button("停止"){ stopPreview() })
         root.addView(button("ルートを端末に保存"){ saveRoute() })
+        root.addView(button("ルートをGPXとして共有"){ shareGpx() })
         root.addView(section("保存済みルート"))
         historyInfo=label("",13f); root.addView(historyInfo)
         root.addView(button("履歴を更新"){ refreshHistory() })
@@ -218,12 +219,25 @@ class MainActivity : Activity() {
         arr.put(JSONObject().put("a1",a.first).put("a2",a.second).put("b1",b.first).put("b2",b.second).put("time",System.currentTimeMillis()))
         p.edit().putString("items",arr.toString()).apply();refreshHistory();toast("端末内に保存しました")
     }
+
+    private fun shareGpx() {
+        if (!readRoute()) return
+        val gpx = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" +
+            "<gpx version=\"1.1\" creator=\"Advanced Location Controller Pro\" xmlns=\"http://www.topografix.com/GPX/1/1\">\n" +
+            "  <rte><name>Local route plan</name>\n" +
+            "    <rtept lat=\"" + a.first + "\" lon=\"" + a.second + "\"><name>Start</name></rtept>\n" +
+            "    <rtept lat=\"" + b.first + "\" lon=\"" + b.second + "\"><name>End</name></rtept>\n" +
+            "  </rte>\n</gpx>"
+        val send = Intent(Intent.ACTION_SEND).setType("application/gpx+xml").putExtra(Intent.EXTRA_TEXT, gpx)
+        startActivity(Intent.createChooser(send, "GPXルートを共有"))
+    }
     private fun refreshHistory(){
         if(!::historyInfo.isInitialized)return
         val arr=runCatching{JSONArray(getSharedPreferences("routes",0).getString("items","[]"))}.getOrDefault(JSONArray())
         historyInfo.text=if(arr.length()==0)"保存されたルートはありません" else buildString{
             for(i in arr.length()-1 downTo 0){val o=arr.optJSONObject(i)?:continue
                 appendLine(String.format(Locale.US,"%d. %.5f, %.5f → %.5f, %.5f",arr.length()-i,o.optDouble("a1"),o.optDouble("a2"),o.optDouble("b1"),o.optDouble("b2")))
+                appendLine("   距離: "+String.format(Locale.US,"%.2f km",RouteMath.distanceKm(o.optDouble("a1"),o.optDouble("a2"),o.optDouble("b1"),o.optDouble("b2"))))
                 appendLine("   "+DateFormat.getDateTimeInstance().format(Date(o.optLong("time"))))
             }
         }
