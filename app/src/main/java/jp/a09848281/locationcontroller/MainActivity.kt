@@ -120,7 +120,8 @@ class MainActivity : Activity() {
     private fun edit(hintText: String, initial: String) = EditText(this).apply {
         hint = hintText
         setText(initial)
-        singleLine = true
+        maxLines = 1
+        setSingleLine(true)
         inputType = android.text.InputType.TYPE_CLASS_NUMBER or
             android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL or
             android.text.InputType.TYPE_NUMBER_FLAG_SIGNED
