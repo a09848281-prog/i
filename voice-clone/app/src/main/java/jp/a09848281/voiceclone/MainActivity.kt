@@ -301,7 +301,7 @@ class MainActivity : Activity() {
                 }
             }
             recordButton.text = "■ 録音停止"
-            status("録音中（最大45秒）。静かな場所で普段の声で話してください。")
+            status("録音中（最大30秒）。静かな場所で普段の声で話してください。")
         }.onFailure {
             recordButton.text = "● 録音開始"
             recordButton.isEnabled = true
