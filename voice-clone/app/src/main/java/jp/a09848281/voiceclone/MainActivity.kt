@@ -39,7 +39,6 @@ class MainActivity : Activity() {
     }
 
     private val repository by lazy { VoiceRepository(this) }
-    private val secretStore by lazy { SecretStore(this) }
     private val cloudClient by lazy { CloudTtsClient() }
     private val recorder by lazy { PcmWavRecorder() }
     private val worker = Executors.newSingleThreadExecutor()
@@ -60,7 +59,7 @@ class MainActivity : Activity() {
     private var latestOutput: File? = null
     private var pendingExport: File? = null
     private var mediaPlayer: MediaPlayer? = null
-    private var settingsUrl: String = ""
+    private val settingsUrl = CloudTtsClient.DEFAULT_SPACE_URL
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -70,12 +69,10 @@ class MainActivity : Activity() {
         window.decorView.systemUiVisibility =
             View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
 
-        settingsUrl = getSharedPreferences("app_settings", MODE_PRIVATE)
-            .getString("space_url", "").orEmpty()
         buildScreen()
         refreshProfiles()
         updateOutputButtons()
-        status("準備完了。最初にクラウド接続を設定してください。")
+        status("準備完了。録音して声を登録できます。接続設定は不要です。")
     }
 
     private fun buildScreen() {
@@ -98,14 +95,11 @@ class MainActivity : Activity() {
         header.addView(text("声を保存して、文章をその声で読み上げます。", 14f, false, Color.rgb(94, 110, 132)))
         root.addView(header)
 
-        val connectionCard = section("クラウドAI接続")
+        val connectionCard = section("AIエンジン")
         connectionCard.addView(text(
-            "無料枠のあるHugging Face SpaceでQwen3-TTS 1.7Bを実行します。",
+            "Qwen公式のQwen3-TTS 1.7Bへ自動接続します。URL入力・APIトークン・PCのセットアップは不要です。無料の共有GPUを使うため、混雑時は待ち時間が発生します。",
             13f, false, Color.DKGRAY
         ))
-        connectionCard.addView(actionButton("接続設定", Color.rgb(42, 120, 232)) {
-            showSettingsDialog()
-        })
         root.addView(connectionCard)
 
         val voiceCard = section("ボイスライブラリ")
@@ -149,14 +143,14 @@ class MainActivity : Activity() {
         }
         generateCard.addView(promptInput, matchWrap())
 
-        speedText = text("読み上げ速度：1.00x", 13f, true, Color.rgb(54, 70, 92))
+        speedText = text("再生速度：1.00x", 13f, true, Color.rgb(54, 70, 92))
         generateCard.addView(speedText)
         speedBar = SeekBar(this).apply {
             max = 40
             progress = 20
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                    speedText.text = "読み上げ速度：%.2fx".format((80 + progress) / 100f)
+                    speedText.text = "再生速度：%.2fx".format((80 + progress) / 100f)
                 }
                 override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
                 override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
@@ -390,49 +384,6 @@ class MainActivity : Activity() {
             .show()
     }
 
-    private fun showSettingsDialog() {
-        val form = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(8), dp(20), 0)
-        }
-        val urlInput = EditText(this).apply {
-            hint = "https://username-space.hf.space"
-            setSingleLine(true)
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-            setText(settingsUrl)
-        }
-        val tokenInput = EditText(this).apply {
-            hint = "Hugging Face の read トークン"
-            setSingleLine(true)
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            setText(secretStore.loadToken())
-        }
-        form.addView(text("Space URL またはSpaceページURL", 13f, true, Color.DKGRAY))
-        form.addView(urlInput)
-        form.addView(text(
-            "非公開Spaceにはreadトークンが必要です。トークンはAndroid Keystoreで暗号化して保存します。",
-            12f, false, Color.GRAY
-        ))
-        form.addView(tokenInput)
-
-        AlertDialog.Builder(this)
-            .setTitle("AI接続設定")
-            .setView(form)
-            .setNegativeButton("キャンセル", null)
-            .setPositiveButton("保存") { _, _ ->
-                runCatching {
-                    settingsUrl = SpaceUrl.normalize(urlInput.text.toString())
-                    getSharedPreferences("app_settings", MODE_PRIVATE)
-                        .edit().putString("space_url", settingsUrl).apply()
-                    secretStore.saveToken(tokenInput.text.toString())
-                    status("接続先を保存しました: " + settingsUrl)
-                }.onFailure {
-                    status("設定エラー: " + (it.message ?: "URLを確認してください。"))
-                }
-            }
-            .show()
-    }
-
     private fun generateSpeech() {
         val profile = selectedProfile()
         if (profile == null) {
@@ -448,13 +399,6 @@ class MainActivity : Activity() {
             status("文章は500文字以内にしてください。")
             return
         }
-        if (settingsUrl.isBlank()) {
-            showSettingsDialog()
-            status("先にHugging Face Spaceの接続設定をしてください。")
-            return
-        }
-
-        val speed = (80 + speedBar.progress) / 100f
         generateButton.isEnabled = false
         status("クラウドへ接続しています…")
 
@@ -463,11 +407,10 @@ class MainActivity : Activity() {
                 val outputDirectory = File(filesDir, "generated")
                 val generated = cloudClient.synthesize(
                     settingsUrl,
-                    secretStore.loadToken(),
+                    "",
                     repository.audioFile(profile),
                     profile.transcript,
                     textToSpeak,
-                    speed,
                     outputDirectory
                 ) { message ->
                     runOnUiThread { status(message) }
@@ -533,8 +476,10 @@ class MainActivity : Activity() {
             mediaPlayer = MediaPlayer().apply {
                 setDataSource(file.absolutePath)
                 setOnPreparedListener { player ->
+                    val playbackSpeed = (80 + speedBar.progress) / 100f
+                    player.playbackParams = player.playbackParams.setSpeed(playbackSpeed)
                     player.start()
-                    status("再生中…")
+                    status("再生中（%.2fx）…".format(playbackSpeed))
                 }
                 setOnCompletionListener { status("再生が終了しました。") }
                 setOnErrorListener { _, what, extra ->
