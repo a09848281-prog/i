@@ -45,9 +45,11 @@ class MainActivity : Activity() {
     }
     private val shizukuListener = Shizuku.OnRequestPermissionResultListener { _, _ -> updateShizuku() }
     private var gnss: GnssStatus.Callback? = null
+    private lateinit var mockController: MockLocationController
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        mockController = MockLocationController(this)
         val root = LinearLayout(this).apply { orientation=1; setPadding(18,18,18,24) }
         root.addView(label("Advanced Location Controller Pro",24f))
         root.addView(label("位置情報診断 / 地図 / ルート管理",14f))
@@ -92,6 +94,14 @@ class MainActivity : Activity() {
         fields=listOf(s1,s2,e1,e2)
         root.addView(label("開始地点",13f)); root.addView(s1); root.addView(s2)
         root.addView(label("終了地点",13f)); root.addView(e1); root.addView(e2)
+        root.addView(button("仮の現在地アプリ設定を開く"){ startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) })
+        root.addView(button("模擬位置情報を開始（開始地点）"){
+            if(readRoute()) runCatching { mockController.start(a.first,a.second); toast("Android標準の模擬位置情報を開始しました") }.onFailure { toast("開始できません。開発者向けオプションでこのアプリを選択してください: "+(it.message ?: "権限エラー")) }
+        })
+        root.addView(button("ルートを模擬位置情報として再生"){
+            if(readRoute()) runCatching { if(!mockController.isRunning) mockController.start(a.first,a.second); startPreview() }.onFailure { toast("模擬位置情報を開始できません。設定を確認してください: "+(it.message ?: "権限エラー")) }
+        })
+        root.addView(button("模擬位置情報を停止"){ mockController.stop(); toast("模擬位置情報を停止しました") })
         routeInfo=label("停止中",14f); root.addView(routeInfo)
         root.addView(button("地図にルートを表示"){ readRoute() })
         root.addView(button("ルートプレビュー開始"){ startPreview() })
@@ -221,7 +231,8 @@ class MainActivity : Activity() {
             if(!running)return
             val point=RouteMath.interpolate(a.first,a.second,b.first,b.second,step/60.0)
             val lat=point.first;val lon=point.second
-            routeInfo.text="プレビュー "+step+"/60\n"+String.format(Locale.US,"%.6f, %.6f",lat,lon)
+            if(mockController.isRunning) runCatching { mockController.publish(lat,lon,5f) }.onFailure { toast("模擬位置情報の更新に失敗: "+(it.message ?: "エラー")); running=false }
+            routeInfo.text=(if(mockController.isRunning) "Android模擬位置 " else "アプリ内プレビュー ")+step+"/60\n"+String.format(Locale.US,"%.6f, %.6f",lat,lon)
             if(step>=60){running=false;routeInfo.text=routeInfo.text.toString()+"\n完了"}else{step++;handler.postDelayed(this,1000)}
         }
     }
@@ -271,7 +282,7 @@ class MainActivity : Activity() {
         super.onPause()
     }
     override fun onDestroy(){
-        stopPreview();runCatching{lm.removeUpdates(listener)};gnss?.let{runCatching{lm.unregisterGnssStatusCallback(it)}}
+        stopPreview();runCatching{mockController.stop()};runCatching{lm.removeUpdates(listener)};gnss?.let{runCatching{lm.unregisterGnssStatusCallback(it)}}
         Shizuku.removeRequestPermissionResultListener(shizukuListener);if(::map.isInitialized)map.destroy();super.onDestroy()
     }
 }
